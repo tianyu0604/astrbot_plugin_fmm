@@ -48,7 +48,9 @@ export function MemberCard({ member, customFields, onClick, onPhotoClick }: Memb
         return '-';
       case 'date':
         // Format date as YYYY-MM-DD to comply with project specification
+        if (value === '至今') return '至今';
         const date = new Date(value);
+        if (isNaN(date.getTime())) return String(value);
         const year = date.getFullYear();
         const month = String(date.getMonth() + 1).padStart(2, '0');
         const day = String(date.getDate()).padStart(2, '0');

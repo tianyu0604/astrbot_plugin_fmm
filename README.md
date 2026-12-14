@@ -1,20 +1,23 @@
 # FMM 团队排班
 
-基于现有 FMM React 前端的 AstrBot 插件，使用 Python + SQLite，运行时不需要原有 Go、MySQL、Redis 或七牛服务。
+基于现有 FMM React 前端的 AstrBot 插件。插件扩展功能使用 Python + SQLite；成员档案、字段管理、花名册导出等基础模块由 `backend/` 的 Python 服务提供，使用 MySQL 和 Redis。
 
 ## 仓库内容
 
 本仓库只提交源码：
 
 - 根目录：AstrBot 插件 Python 源码、配置和运行依赖。
+- `backend/`：基础模块 Python API（FastAPI + MySQL + Redis）。
 - `frontend/`：React + Vite 前端源码。
-- `web/`：本地构建输出，不提交到 Git。
+- `web/`、`web-test/`：前端构建输出，不提交到 Git。
 
 ## 原版页面
 
 直接复用原 React 项目的成员档案卡片、统计、搜索筛选、字段管理、Excel 导入、花名册导出和任务管理组件及样式，在原界面上增加 QQ 必填绑定、“群提醒”和“发送记录”页。原页面接口通过插件兼容层接入 SQLite。
 
 成员、字段、排班、发送记录、花名册导出历史和任务数据均保存在 SQLite。任务页仅在数据库尚无任务工作区时读取当前浏览器原有的本地任务数据，之后保存到数据库；旧 Go 系统数据库不会自动迁移。任务工作区采用整体保存，请避免多位管理员同时编辑任务。
+
+> 说明：本节描述的是 AstrBot 插件自带的扩展功能。成员档案、字段管理和花名册导出现在由 `backend/` 基础服务读写 MySQL；两套数据不互通，部署时按“新基础模块运行与部署命令”一节同时启动。
 
 ## 安装
 
@@ -147,3 +150,153 @@ python scripts/package_plugin.py
 ```
 
 自动测试覆盖 SQLite 和 Web 接口；真实群投递仍需要在已连接 OneBot 的 AstrBot 环境中验证。
+
+## 新基础模块运行与部署命令
+
+基础模块（成员档案、字段管理、花名册导出）由 `backend/` 的 Python 服务提供，数据在 MySQL；插件扩展功能（排班、群提醒、AI、发送记录）仍由 AstrBot 插件提供。前端为测试版和正式版各构建一次。
+
+### 一、本地联调（Windows PowerShell）
+
+1. 安装依赖：
+
+```powershell
+cd D:\merge\astrbot_plugin_fmm\backend
+python -m pip install -r requirements.txt
+cd ..\frontend
+npm ci --no-audit --no-fund
+```
+
+2. 启动基础后端（测试环境，端口 6664）：
+
+```powershell
+cd D:\merge\astrbot_plugin_fmm\backend
+$env:ENV = 'dev'
+python -m uvicorn fmm_api.main:app --host 127.0.0.1 --port 6664
+```
+
+3. 启动插件预览服务（端口 8765，密码需与后端一致）：
+
+```powershell
+cd D:\merge
+$env:FMM_WEB_PASSWORD = '7pRaDeyfznqcFGsYaJyk'
+python -m astrbot_plugin_fmm.dev --port 8765
+```
+
+4. 启动前端（测试版端口 4108）：
+
+```powershell
+cd D:\merge\astrbot_plugin_fmm\frontend
+npm run dev
+```
+
+打开 `http://localhost:4108`，管理密码 `7pRaDeyfznqcFGsYaJyk`。前端把基础模块请求转发到 6664，把插件请求转发到 8765。
+
+前端端口约定：测试版 `npm run dev`（dev/staging 模式）固定 4108；正式版 `npm run dev:prod`（production 模式）固定 4109。端口被占用时会直接启动失败，不会自动换端口。
+
+管理密码位置：测试环境和正式环境的 `backend/configs/dev.yaml`、`backend/configs/prod.yaml` 的 `auth.web_password` 统一为 `7pRaDeyfznqcFGsYaJyk`。部署时可用环境变量 `FMM_WEB_PASSWORD` 覆盖，AstrBot 插件要使用同一个密码。
+
+### 二、构建测试版和正式版前端
+
+```powershell
+cd D:\merge\astrbot_plugin_fmm\frontend
+npm ci --no-audit --no-fund
+npm run build:stage   # 测试版，输出到 web-test/
+npm run build:prod    # 正式版，输出到 web/
+```
+
+`web/` 和 `web-test/` 都是构建产物，不提交到 Git；服务器部署时需要在服务器上构建，或把构建目录一并上传。
+
+### 三、服务器部署（Linux）
+
+基础后端测试环境和正式环境使用同一份代码，通过 `ENV` 选择配置：
+
+```bash
+# 正式环境：fmm_system + fm_info，端口 6665
+cd /srv/astrbot_plugin_fmm/backend
+python3 -m pip install -r requirements.txt
+ENV=prod FMM_WEB_PASSWORD='与插件相同的至少12位密码' \
+  python3 -m uvicorn fmm_api.main:app --host 127.0.0.1 --port 6665
+
+# 测试环境：fmm_system_test + fm_info_test，端口 6664
+ENV=dev FMM_WEB_PASSWORD='与插件相同的至少12位密码' \
+  python3 -m uvicorn fmm_api.main:app --host 127.0.0.1 --port 6664
+```
+
+部署前按服务器实际情况修改 `backend/configs/prod.yaml`、`backend/configs/dev.yaml` 中的 MySQL、Redis 密码；正式库不要执行 `migrations/` 里的建表脚本，除非是新环境初始化。
+
+用 systemd 常驻时，建议把密码放在权限为 600 的 `EnvironmentFile` 中，不要直接写进 unit 文件：
+
+```bash
+# /etc/fmm/fmm.env
+FMM_WEB_PASSWORD=至少12位的管理密码
+```
+
+```bash
+sudo chmod 600 /etc/fmm/fmm.env
+```
+
+```ini
+[Unit]
+Description=FMM base API
+After=network.target mysql.service redis.service
+
+[Service]
+WorkingDirectory=/srv/astrbot_plugin_fmm/backend
+Environment=ENV=prod
+EnvironmentFile=/etc/fmm/fmm.env
+ExecStart=/usr/bin/python3 -m uvicorn fmm_api.main:app --host 127.0.0.1 --port 6665
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now fmm-api
+sudo systemctl status fmm-api
+```
+
+### 四、Nginx 反向代理
+
+测试站和正式站分别指向 `web-test/`、`web/`，并把 `/fmm-api/` 转发到对应的基础后端。端口约定：测试站 4108，正式站 4109。正式站示例：
+
+```nginx
+server {
+    listen 4109;
+    server_name fmm.example.com;
+    root /srv/astrbot_plugin_fmm/web;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 基础模块接口 -> Python 后端（正式 6665，测试改成 6664）
+    location /fmm-api/ {
+        proxy_pass http://127.0.0.1:6665/;
+        # 用 $http_host 保留端口，后端会校验 Origin/Host 一致
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    # 插件扩展接口 -> AstrBot 插件（8765）
+    location /api/v1/fmm {
+        proxy_pass http://127.0.0.1:8765;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+```
+
+测试站复制一份，把 `listen` 改成 `4108`、`server_name` 和 `root` 改成 `web-test`，`proxy_pass` 改成 `6664`。
+
+部署后检查：
+
+```bash
+curl http://127.0.0.1:6665/healthz
+curl http://127.0.0.1:6665/readyz
+```
+
+登录页使用同一个管理密码同时登录插件和新后端；两个服务的 Cookie 名不同（`fmm_session`、`fmm_base_session`），可以共存。正式环境务必通过 HTTPS 访问，并在代理层保留原始 `Host`。

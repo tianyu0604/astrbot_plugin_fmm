@@ -1,6 +1,6 @@
 // MemberAPI.ts
-import { CustomField, MemberData } from '../types/member';
-import { getApiBaseUrl } from './GlobalConfig';
+import { request } from './client';
+import { flatMemberToBackend, memberPayloadToFlat, toBackendFieldId } from './fieldMapping';
 
 // 定义接口返回的数据类型
 export interface MemberInfo {
@@ -21,41 +21,46 @@ export interface GetMembersResponse {
     data: MemberInfo[];
 }
 
-// 创建fetch请求的通用函数
-async function apiRequest<T>(
-    endpoint: string,
-    options: RequestInit = {}
-): Promise<T> {
-    const url = `${getApiBaseUrl()}${endpoint}`;
-
-    const config: RequestInit = {
-        headers: {
-            'Content-Type': 'application/json',
-            ...options.headers,
-        },
-        ...options,
-    };
-
-    try {
-        const response = await fetch(url, config);
-
-        const data = await response.json();
-        if (!response.ok || data.code !== 200) {
-            if (response.status === 401) window.dispatchEvent(new Event('fmm-session-expired'));
-            throw new Error(data.msg || `HTTP error! status: ${response.status}`);
-        }
-        return data;
-    } catch (error) {
-        console.error(`API request failed: ${endpoint}`, error);
-        throw error;
-    }
+interface MemberPagePayload {
+    members: Array<Record<string, any>>;
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
 }
 
-// 获取成员列表
+function toMemberInfo(member: Record<string, any>): MemberInfo {
+    return {
+        id: String(member.memberId || ''),
+        name: String(member.memberName || ''),
+        gender: String(member.sex || '未知'),
+        status: String(member.memberState || '在职'),
+        qq: String(member.QQ || ''),
+        photo: member.memberPhoto ? [String(member.memberPhoto)] : [],
+        customFields: memberPayloadToFlat(member),
+        createTime: String(member.createTime || ''),
+        updateTime: null,
+    };
+}
+
+// 获取成员列表（后端分页，这里一次性取全量，保持页面原有用法）
 export async function getMembers(): Promise<GetMembersResponse> {
-    return apiRequest<GetMembersResponse>('/member/getMembers', {
-        method: 'GET',
-    });
+    const pageSize = 200;
+    const members: Record<string, any>[] = [];
+    let page = 1;
+    let totalPages = 1;
+
+    do {
+        const response = await request<{ code: number; msg: string; data: MemberPagePayload }>(
+            `/member/getMembers?page=${page}&pageSize=${pageSize}`
+        );
+        const data = response.data;
+        members.push(...(data.members || []));
+        totalPages = Number(data.totalPages || 1);
+        page += 1;
+    } while (page <= totalPages);
+
+    return { code: 200, msg: '查询成功', data: members.map(toMemberInfo) };
 }
 
 // 定义批量添加成员的请求和响应类型
@@ -77,9 +82,17 @@ export interface BatchMembersResponse {
 
 // 批量添加成员
 export async function batchMembers(requestData: BatchMembersRequest): Promise<BatchMembersResponse> {
-    return apiRequest<BatchMembersResponse>('/member/batchMembers', {
+    const members = (requestData.members || []).map(member => flatMemberToBackend({
+        name: member.name,
+        gender: member.gender,
+        status: member.status,
+        qq: (member as any).qq,
+        photo: member.photo,
+        customFields: member.customFields,
+    }));
+    return request<BatchMembersResponse>('/member/batchMembers', {
         method: 'POST',
-        body: JSON.stringify(requestData),
+        body: JSON.stringify({ members }),
     });
 }
 
@@ -104,9 +117,24 @@ export interface UpdateMemberResponse {
 
 // 更新成员信息
 export async function updateMember(requestData: UpdateMemberRequest): Promise<UpdateMemberResponse> {
-    return apiRequest<UpdateMemberResponse>('/member/updateMember', {
+    const updateDate = requestData.updateDate;
+    const payload = flatMemberToBackend({
+        name: updateDate.name,
+        gender: updateDate.gender,
+        status: updateDate.status,
+        qq: (updateDate as any).qq,
+        photo: updateDate.photo,
+        customFields: updateDate.customFields,
+    });
+    // 团队籍号是成员主键，后端不允许修改；编辑表单里始终会带上它，这里需要剔除
+    delete payload.memberId;
+    return request<UpdateMemberResponse>('/member/updateMember', {
         method: 'POST',
-        body: JSON.stringify(requestData),
+        body: JSON.stringify({
+            id: requestData.id,
+            updateDate: payload,
+            reason: requestData.reason,
+        }),
     });
 }
 
@@ -130,10 +158,24 @@ export interface GetHistoryResponse {
 
 // 查询修改记录
 export async function getHistory(requestData: GetHistoryRequest): Promise<GetHistoryResponse> {
-    return apiRequest<GetHistoryResponse>('/member/getHistory', {
+    return request<GetHistoryResponse>('/member/getHistory', {
         method: 'POST',
         body: JSON.stringify(requestData),
     });
+}
+
+function mapExportRequest<T extends {
+    selectedFields?: string[];
+    sortRules?: Array<{ field: string; order: string }>;
+}>(requestData: T): T {
+    return {
+        ...requestData,
+        selectedFields: (requestData.selectedFields || []).map(toBackendFieldId),
+        sortRules: (requestData.sortRules || []).map(rule => ({
+            ...rule,
+            field: toBackendFieldId(rule.field),
+        })),
+    };
 }
 
 // 导出花名册相关接口
@@ -160,9 +202,9 @@ export interface GetExportPreviewResponse {
 }
 
 export async function getExportPreview(requestData: GetExportPreviewRequest): Promise<GetExportPreviewResponse> {
-    return apiRequest<GetExportPreviewResponse>('/export_roster/getExportPreview', {
+    return request<GetExportPreviewResponse>('/export_roster/getExportPreview', {
         method: 'POST',
-        body: JSON.stringify(requestData),
+        body: JSON.stringify(mapExportRequest(requestData)),
     });
 }
 
@@ -187,9 +229,9 @@ export interface SaveExportHistoryResponse {
 }
 
 export async function saveExportHistory(requestData: SaveExportHistoryRequest): Promise<SaveExportHistoryResponse> {
-    return apiRequest<SaveExportHistoryResponse>('/export_roster/saveExportHistory', {
+    return request<SaveExportHistoryResponse>('/export_roster/saveExportHistory', {
         method: 'POST',
-        body: JSON.stringify(requestData),
+        body: JSON.stringify(mapExportRequest(requestData)),
     });
 }
 
@@ -206,7 +248,7 @@ export interface GetExportListsResponse {
 }
 
 export async function getExportLists(): Promise<GetExportListsResponse> {
-    return apiRequest<GetExportListsResponse>('/export_roster/getExportLists', {
+    return request<GetExportListsResponse>('/export_roster/getExportLists', {
         method: 'GET',
     });
 }
@@ -242,10 +284,18 @@ export interface GetExportHistoryDetailResponse {
 }
 
 export async function getExportHistoryDetail(requestData: GetExportHistoryDetailRequest): Promise<GetExportHistoryDetailResponse> {
-    return apiRequest<GetExportHistoryDetailResponse>('/export_roster/getExportHistoryDetail', {
+    const response = await request<GetExportHistoryDetailResponse>('/export_roster/getExportHistoryDetail', {
         method: 'POST',
         body: JSON.stringify(requestData),
     });
+    if (response.data) {
+        response.data.selectedFields = (response.data.selectedFields || []).map(toBackendFieldId);
+        response.data.sortRules = (response.data.sortRules || []).map(rule => ({
+            ...rule,
+            field: toBackendFieldId(rule.field),
+        }));
+    }
+    return response;
 }
 
 export interface DeleteExportHistoryRequest {
@@ -259,7 +309,7 @@ export interface DeleteExportHistoryResponse {
 }
 
 export async function deleteExportHistory(requestData: DeleteExportHistoryRequest): Promise<DeleteExportHistoryResponse> {
-    return apiRequest<DeleteExportHistoryResponse>('/export_roster/deleteExportHistory', {
+    return request<DeleteExportHistoryResponse>('/export_roster/deleteExportHistory', {
         method: 'POST',
         body: JSON.stringify(requestData),
     });
@@ -276,7 +326,7 @@ export interface GetUsedOptionsResponse {
 }
 
 export async function getUsedOptions(): Promise<GetUsedOptionsResponse> {
-    return apiRequest<GetUsedOptionsResponse>('/export_roster/getUsedOptions', {
+    return request<GetUsedOptionsResponse>('/export_roster/getUsedOptions', {
         method: 'GET',
     });
 }

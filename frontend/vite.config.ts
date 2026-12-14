@@ -5,6 +5,9 @@ import path from 'path';
 export default defineConfig(({ mode }) => {
   // 加载环境变量
   const env = loadEnv(mode, process.cwd(), '');
+  const baseTarget = env.VITE_FMM_API_ORIGIN || 'http://127.0.0.1:6664';
+  // 测试版（development/staging）用 4108，正式版（production）用 4109
+  const devPort = mode === 'production' ? 4109 : 4108;
 
   return {
     plugins: [react()],
@@ -54,13 +57,43 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'esnext',
-      outDir: '../web',
+      // 测试版输出到 web-test，正式版输出到 web（AstrBot 插件默认读取 web/）
+      outDir: mode === 'staging' ? '../web-test' : '../web',
       emptyOutDir: true,
     },
+    // 预览构建产物时沿用相同端口：测试版 4108，正式版 4109
+    preview: {
+      port: devPort,
+      strictPort: true,
+      proxy: {
+        '/fmm-api': {
+          target: baseTarget,
+          changeOrigin: false,
+          rewrite: path => path.replace(/^\/fmm-api/, ''),
+        },
+        '/api/v1/fmm': {
+          target: 'http://127.0.0.1:8765',
+          changeOrigin: false,
+        },
+      },
+    },
     server: {
-      port: 3000,
+      port: devPort,
+      strictPort: true,
       open: false,
-      proxy: { '/api/v1/fmm': 'http://127.0.0.1:8765' },
+      proxy: {
+        // 基础模块接口转发到新的 Python 后端；/fmm-api 前缀在转发时去掉
+        '/fmm-api': {
+          target: baseTarget,
+          changeOrigin: false,
+          rewrite: path => path.replace(/^\/fmm-api/, ''),
+        },
+        // AstrBot 插件扩展接口保持在 8765；保留浏览器 Host，插件会校验 Origin
+        '/api/v1/fmm': {
+          target: 'http://127.0.0.1:8765',
+          changeOrigin: false,
+        },
+      },
     },
   };
 });

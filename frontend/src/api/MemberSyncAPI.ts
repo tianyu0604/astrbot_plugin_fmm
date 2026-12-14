@@ -1,6 +1,6 @@
 // MemberSyncAPI.ts
 // QQ 群成员同步：预览差异（只读）→ 确认后落库
-import { getApiBaseUrl } from './GlobalConfig';
+// 同步能力由 AstrBot 插件提供，走 /api/v1/fmm，不经过基础后端。
 
 export interface SyncGroup {
     id: string;
@@ -106,23 +106,32 @@ export class SyncApiError extends Error {
 }
 
 async function request<T>(endpoint: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
-    const response = await fetch(`${getApiBaseUrl()}${endpoint}`, {
-        method,
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    let response: Response;
+    try {
+        response = await fetch(`/api/v1/fmm${endpoint}`, {
+            method,
+            credentials: 'same-origin',
+            headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+    } catch {
+        throw new SyncApiError('AstrBot 插件服务未部署或不可用', 0);
+    }
     let data: { code: number; msg: string; data?: unknown } | null = null;
     try {
         data = await response.json();
     } catch {
         data = null;
     }
+    if (!data || typeof data.code !== 'number') {
+        throw new SyncApiError('AstrBot 插件服务未部署或不可用', response.status);
+    }
     if (response.status === 401) window.dispatchEvent(new Event('fmm-session-expired'));
-    if (!response.ok || !data || data.code !== 200) {
+    if (!response.ok || data.code !== 200) {
         throw new SyncApiError(
-            data?.msg || `请求失败（HTTP ${response.status}）`,
+            data.msg || `请求失败（HTTP ${response.status}）`,
             response.status,
-            response.status === 409 ? (data?.data as SyncPlan) : undefined,
+            response.status === 409 ? (data.data as SyncPlan) : undefined,
         );
     }
     return data.data as T;
