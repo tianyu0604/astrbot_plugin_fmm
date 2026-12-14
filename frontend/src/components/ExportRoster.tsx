@@ -118,19 +118,22 @@ export function ExportRoster({
   // Initialize field selections when customFields change
   useEffect(() => {
     const defaultFields = [
-      { id: 'photo', name: '照片', selected: false, order: 0 },
-      { id: 'name', name: '姓名', selected: true, order: 1 },
-      { id: 'qq', name: 'QQ 号', selected: true, order: 2 },
-      { id: 'gender', name: '性别', selected: false, order: 3 },
-      { id: 'status', name: '状态', selected: false, order: 4 },
+      { id: '686bf53f-9eea-409c-a037-a5af0de987a1', name: '照片', selected: false, order: 0 },
+      { id: '27ea0d2b-34fa-437a-a8fc-d97a8096f3e9', name: '姓名', selected: true, order: 1 },
+      { id: '77748819-6771-4c2f-b746-bbf07b2ac999', name: 'QQ 号', selected: true, order: 2 },
+      { id: '2b370ca9-5e6f-49dd-b663-d54e1eceb123', name: '性别', selected: false, order: 3 },
+      { id: '569fe059-f6b4-461a-b4ae-aa02fce78ee7', name: '状态', selected: false, order: 4 },
     ];
+    const defaultIds = new Set(defaultFields.map(field => field.id));
 
-    const customFieldsList = customFields.map((f, idx) => ({
-      id: f.id,
-      name: f.name,
-      selected: false,
-      order: defaultFields.length + idx,
-    }));
+    const customFieldsList = customFields
+      .filter(field => !defaultIds.has(field.id))
+      .map((f, idx) => ({
+        id: f.id,
+        name: f.name,
+        selected: false,
+        order: defaultFields.length + idx,
+      }));
 
     setFieldSelections([...defaultFields, ...customFieldsList]);
   }, [customFields]);
@@ -144,17 +147,24 @@ export function ExportRoster({
           if (response.code === 200 && response.data) {
             // 新接口返回的 data 直接是数组
             const fields = Array.isArray(response.data) ? response.data : [];
+            // 性别/状态已有独立筛选区，这里不再重复展示
+            const skipIds = new Set([
+              '2b370ca9-5e6f-49dd-b663-d54e1eceb123',
+              '569fe059-f6b4-461a-b4ae-aa02fce78ee7',
+            ]);
             // 转换为 CustomField 格式以便兼容现有代码
-            const convertedFields: CustomField[] = fields.map((field: any) => ({
-              id: field.id,
-              name: field.name,
-              type: 'radio' as const,
-              options: field.options || [],
-              hidden: false,
-              displayOrder: 0,
-              isDeleted: false,
-              used: true,
-            }));
+            const convertedFields: CustomField[] = fields
+              .filter((field: any) => !skipIds.has(field.id))
+              .map((field: any) => ({
+                id: field.id,
+                name: field.name,
+                type: 'radio' as const,
+                options: field.options || [],
+                hidden: false,
+                displayOrder: 0,
+                isDeleted: false,
+                used: true,
+              }));
             setApiCustomFields(convertedFields);
           } else {
             console.error('获取自定义字段失败:', response.msg);
@@ -714,23 +724,23 @@ export function ExportRoster({
         ? previewData.members.map(apiMember => {
           // 将 API 返回的成员数据转换为 Member 格式
           const memberData: any = {
-            name: apiMember.name || '',
-            qq: apiMember.qq || '',
-            gender: apiMember.gender || '未知',
-            status: apiMember.status || '在职',
-            photo: Array.isArray(apiMember.photo) ? apiMember.photo[0] : apiMember.photo || undefined,
-            ...apiMember.customFields,
+            name: apiMember.name || apiMember.memberName || '',
+            qq: apiMember.qq || apiMember.QQ || '',
+            gender: apiMember.gender || apiMember.sex || '未知',
+            status: apiMember.status || apiMember.memberState || '在职',
+            photo: Array.isArray(apiMember.photo) ? apiMember.photo[0] : (apiMember.photo || apiMember.memberPhoto || undefined),
+            ...(apiMember.customFields || {}),
           };
 
           // 将所有其他字段（包括自定义字段）添加到 memberData
           Object.keys(apiMember).forEach(key => {
-            if (!['id', 'name', 'gender', 'status', 'photo'].includes(key)) {
+            if (!['id', 'name', 'gender', 'status', 'photo', 'customFields'].includes(key)) {
               memberData[key] = apiMember[key];
             }
           });
 
           return {
-            id: apiMember.id,
+            id: apiMember.memberId || apiMember.id,
             data: memberData,
             createdAt: '',
             updatedAt: '',
@@ -807,20 +817,16 @@ export function ExportRoster({
 
   // 从 API 返回的成员对象中获取字段值
   const getApiFieldValue = (apiMember: any, fieldId: string): string => {
-    if (fieldId === 'name') return apiMember.name || '';
-    if (fieldId === 'gender') return apiMember.gender || '';
-    if (fieldId === 'status') return apiMember.status || '';
-    if (fieldId === 'photo') {
-      if (apiMember.photo) {
-        if (Array.isArray(apiMember.photo)) {
-          return apiMember.photo.length > 0 ? '[图片]' : '';
-        }
-        return '[图片]';
-      }
-      return '';
+    if (fieldId === 'name') return apiMember.name || apiMember.memberName || '';
+    if (fieldId === 'gender') return apiMember.gender || apiMember.sex || '';
+    if (fieldId === 'status') return apiMember.status || apiMember.memberState || '';
+    if (fieldId === 'photo' || fieldId === '686bf53f-9eea-409c-a037-a5af0de987a1') {
+      const photo = apiMember[fieldId] ?? apiMember.memberPhoto ?? apiMember.photo;
+      if (Array.isArray(photo)) return photo.length > 0 ? '[图片]' : '';
+      return photo ? '[图片]' : '';
     }
 
-    // 自定义字段
+    // 自定义字段 / 系统字段
     const value = apiMember[fieldId] ?? apiMember.customFields?.[fieldId];
     if (value === null || value === undefined) return '';
     if (Array.isArray(value)) return value.join(', ');

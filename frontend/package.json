@@ -58,8 +58,11 @@
       },
       "scripts": {
             "dev": "vite",
+            "dev:prod": "vite --mode production",
             "build": "vite build",
             "build:stage": "vite build --mode staging",
-            "build:prod": "vite build --mode production"
+            "build:prod": "vite build --mode production",
+            "preview": "vite preview --mode production",
+            "preview:stage": "vite preview --mode staging"
       }
 }

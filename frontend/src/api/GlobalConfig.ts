@@ -1,60 +1,69 @@
 // GlobalConfig.ts
-// 全局环境配置
+// 前端环境配置：通过 Vite 环境变量区分测试版与正式版。
 
-// 定义全局变量类型
+export type ApiEnvironment = 'test' | 'production';
+
 declare global {
-    var API_ENV: 'test' | 'production';
-    var API_BASE_URL: string;
+  interface Window {
+    API_ENV?: ApiEnvironment;
+    API_BASE_URL?: string;
+  }
 }
 
-// 环境配置
-const ENV_CONFIG = {
-    test: '/api/v1/fmm',
-    production: '/api/v1/fmm',
+const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+const defaultBase = viteEnv.VITE_FMM_API_BASE || '/fmm-api/api/v1/fmm';
+
+export const ENV_CONFIG: Record<ApiEnvironment, string> = {
+  test: viteEnv.VITE_FMM_API_BASE_TEST || defaultBase,
+  production: viteEnv.VITE_FMM_API_BASE_PROD || defaultBase,
 };
 
-// 初始化全局环境变量（如果未设置）
-if (typeof global !== 'undefined' && !global.API_ENV) {
-    global.API_ENV = 'test';
-    global.API_BASE_URL = ENV_CONFIG[global.API_ENV];
-} else if (typeof window !== 'undefined' && !window.API_ENV) {
-    window.API_ENV = 'test';
-    window.API_BASE_URL = ENV_CONFIG[window.API_ENV];
+const DEFAULT_ENV: ApiEnvironment =
+  viteEnv.VITE_APP_ENV === 'production' ? 'production' : 'test';
+const STORAGE_KEY = 'fmm_api_env';
+
+function storedEnvironment(): ApiEnvironment | null {
+  try {
+    const value = localStorage.getItem(STORAGE_KEY);
+    return value === 'test' || value === 'production' ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 // 环境切换函数
-export function switchEnvironment(env: 'test' | 'production') {
-    if (typeof window !== 'undefined') {
-        window.API_ENV = env;
-        window.API_BASE_URL = ENV_CONFIG[env];
-    } else if (typeof global !== 'undefined') {
-        global.API_ENV = env;
-        global.API_BASE_URL = ENV_CONFIG[env];
-    }
+export function switchEnvironment(env: ApiEnvironment) {
+  try {
+    localStorage.setItem(STORAGE_KEY, env);
+  } catch {
+    // 忽略无痕模式下不可写的情况
+  }
+  if (typeof window !== 'undefined') {
+    window.API_ENV = env;
+    window.API_BASE_URL = ENV_CONFIG[env];
+  }
 }
 
 // 获取当前环境
-export function getCurrentEnvironment(): 'test' | 'production' {
-    if (typeof window !== 'undefined') {
-        return window.API_ENV;
-    } else if (typeof global !== 'undefined') {
-        return global.API_ENV;
-    }
-    return 'test'; // 默认返回测试环境
+export function getCurrentEnvironment(): ApiEnvironment {
+  if (typeof window !== 'undefined' && window.API_ENV) {
+    return window.API_ENV;
+  }
+  return storedEnvironment() || DEFAULT_ENV;
 }
 
 // 获取API基础URL
 export function getApiBaseUrl(): string {
-    if (typeof window !== 'undefined') {
-        return window.API_BASE_URL;
-    } else if (typeof global !== 'undefined') {
-        return global.API_BASE_URL;
-    }
-    return ENV_CONFIG.test; // 默认返回测试环境URL
+  if (typeof window !== 'undefined' && window.API_ENV) {
+    return ENV_CONFIG[window.API_ENV];
+  }
+  return ENV_CONFIG[getCurrentEnvironment()];
 }
 
-// 导出环境配置
-export { ENV_CONFIG };
+// 同步一次全局变量，供仍在使用 window.API_ENV 的旧代码读取
+if (typeof window !== 'undefined') {
+  window.API_ENV = getCurrentEnvironment();
+  window.API_BASE_URL = getApiBaseUrl();
+}
 
-// 确保类型定义在模块中可用
 export { };

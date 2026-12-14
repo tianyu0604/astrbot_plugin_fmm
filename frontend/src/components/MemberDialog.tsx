@@ -319,9 +319,9 @@ export function MemberDialog({ open, onOpenChange, member, customFields, onSave 
     }
 
     // 当状态为“劝退”时，检查劝退详情和劝退原因是否填写
-    if (formData.status === '劝退' && customFields.some(f => f.id === '7cfce2fa-552f-4759-8f87-56b207637a22')) {
-      const dropoutDetailsFieldId = '13dacc46-10c6-40e3-8734-6a43fea7bbfc'; // 劝退详情字段ID
-      const dropoutReasonFieldId = '7cfce2fa-552f-4759-8f87-56b207637a22'; // 劝退原因字段ID
+    if (formData.status === '劝退' && customFields.some(f => f.id === '5cfce2fa-552f-4759-8f87-56b207637a22')) {
+      const dropoutDetailsFieldId = '23dacc46-10c6-40e3-8734-6a43fea7bbfc'; // 劝退详情字段ID
+      const dropoutReasonFieldId = '5cfce2fa-552f-4759-8f87-56b207637a22'; // 劝退原因字段ID
 
       const dropoutDetailsValue = formData[dropoutDetailsFieldId];
       const dropoutReasonValue = formData[dropoutReasonFieldId];
@@ -604,12 +604,12 @@ export function MemberDialog({ open, onOpenChange, member, customFields, onSave 
           {/* Custom Fields */}
           {customFields.filter(f => {
             // 如果字段是"劝退详情"或"劝退原因"，只有在状态为"劝退"时才显示
-            if ((f.id === "13dacc46-10c6-40e3-8734-6a43fea7bbfc" || f.id === "7cfce2fa-552f-4759-8f87-56b207637a22")
+            if ((f.id === "23dacc46-10c6-40e3-8734-6a43fea7bbfc" || f.id === "5cfce2fa-552f-4759-8f87-56b207637a22")
               && formData.status !== "劝退") {
               return false;
             }
-            // 如果字段是"退休取向"，只有在状态为"光荣退休"时才显示
-            if (f.id === "2b370ca9-5e6f-49dd-b663-d54e1eceb123" && formData.status !== "光荣退休") {
+            // 如果字段是"退休去向"，只有在状态为"光荣退休"时才显示
+            if (f.id === "2b370ca9-5e6f-49dd-b663-d54e1eceb122" && formData.status !== "光荣退休") {
               return false;
             }
             // 其他情况下，只过滤掉隐藏的字段

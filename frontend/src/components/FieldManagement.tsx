@@ -32,9 +32,9 @@ export const FieldManagement = forwardRef<{
 
   // 定义不可编辑的特殊字段ID
   const specialFieldIds = [
-    '7cfce2fa-552f-4759-8f87-56b207637a22', // 劝退原因
-    '13dacc46-10c6-40e3-8734-6a43fea7bbfc', // 劝退详情
-    '2b370ca9-5e6f-49dd-b663-d54e1eceb123'  // 退休去向
+    '5cfce2fa-552f-4759-8f87-56b207637a22', // 劝退原因
+    '23dacc46-10c6-40e3-8734-6a43fea7bbfc', // 劝退详情
+    '2b370ca9-5e6f-49dd-b663-d54e1eceb122'  // 退休去向
   ];
 
   // 判断是否为特殊字段

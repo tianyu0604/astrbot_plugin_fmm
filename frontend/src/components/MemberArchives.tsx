@@ -29,6 +29,8 @@ interface MemberArchivesProps {
   onBatchAddMembers: (dataList: MemberData[]) => void;
   onUpdateMember: (id: string, data: MemberData, reason: string) => void;
   onMembersChanged?: () => Promise<void>;
+  /** 同步群成员依赖 AstrBot 插件，插件未部署或未登录时隐藏入口 */
+  canSyncGroup?: boolean;
 }
 
 interface FilterValue {
@@ -44,6 +46,7 @@ export function MemberArchives({
   onBatchAddMembers,
   onUpdateMember,
   onMembersChanged,
+  canSyncGroup = true,
 }: MemberArchivesProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
@@ -104,6 +107,8 @@ export function MemberArchives({
     errors: string[];
   }>({ isOpen: false, success: 0, duplicates: [], errors: [] });
   const [filters, setFilters] = useState<FilterValue[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(24);
   const [isStatusAnalysisOpen, setIsStatusAnalysisOpen] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<string>('');
   const [imagePreview, setImagePreview] = useState<{
@@ -180,6 +185,19 @@ export function MemberArchives({
 
     return true;
   });
+
+  // 搜索或筛选条件变化时回到第一页
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, filters, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
+  const pagedMembers = filteredMembers.slice((page - 1) * pageSize, page * pageSize);
+
+  // 数据减少时避免停留在不存在的页码
+  useEffect(() => {
+    setPage(current => Math.min(current, totalPages));
+  }, [totalPages]);
 
   const handleCardClick = (member: Member) => {
     setSelectedMember(member);
@@ -420,6 +438,29 @@ export function MemberArchives({
     fieldIdToName['status'] = '状态';
     fieldIdToName['photo'] = '照片';
 
+    // fmm 系统字段（后端修改记录使用这些键）
+    fieldIdToName['memberId'] = '团队籍号';
+    fieldIdToName['memberName'] = '姓名';
+    fieldIdToName['sex'] = '性别';
+    fieldIdToName['QQ'] = 'QQ 号';
+    fieldIdToName['memberPhone'] = '电话';
+    fieldIdToName['memberDepartment'] = '部门';
+    fieldIdToName['memberGroup'] = '组别';
+    fieldIdToName['memberJob'] = '职责';
+    fieldIdToName['memberProfessionalTitle'] = '职称';
+    fieldIdToName['memberRank'] = '职级';
+    fieldIdToName['memberFaculty'] = '院系';
+    fieldIdToName['memberMajor'] = '专业';
+    fieldIdToName['memberAchi'] = '事迹';
+    fieldIdToName['createTime'] = '任职时间';
+    fieldIdToName['stopTime'] = '结束时间';
+    fieldIdToName['memberState'] = '状态';
+    fieldIdToName['writeUser'] = '填写人';
+    fieldIdToName['infoState'] = '成员信息状态';
+    fieldIdToName['memberPhoto'] = '照片';
+    fieldIdToName['memberEmail'] = '邮箱';
+    fieldIdToName['codeName'] = '小名';
+
     // 映射自定义字段
     customFields.forEach(field => {
       fieldIdToName[field.id] = field.name;
@@ -570,7 +611,7 @@ export function MemberArchives({
 
   const getUniqueValuesForField = (fieldId: string) => {
     const values = new Set<string>();
-    members.forEach(member => {
+    allMembers.forEach(member => {
       const value = member.data[fieldId];
       if (value) {
         values.add(value.toString());
@@ -819,10 +860,10 @@ export function MemberArchives({
               </PopoverContent>
             </Popover>
 
-            <Button onClick={() => setIsSyncOpen(true)} variant="outline" className="gap-2">
+            {canSyncGroup && <Button onClick={() => setIsSyncOpen(true)} variant="outline" className="gap-2">
               <RefreshCw className="h-4 w-4" />
               同步群成员
-            </Button>
+            </Button>}
             <Button onClick={() => setIsExcelDialogOpen(true)} variant="outline" className="gap-2">
               <Upload className="h-4 w-4" />
               Excel导入
@@ -888,7 +929,7 @@ export function MemberArchives({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredMembers.map(member => (
+          {pagedMembers.map(member => (
             <MemberCard
               key={member.id}
               member={member}
@@ -902,6 +943,42 @@ export function MemberArchives({
               })}
             />
           ))}
+        </div>
+      )}
+
+      {filteredMembers.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+          <div className="text-sm text-muted-foreground">
+            共 {filteredMembers.length} 条，第 {page} / {totalPages} 页
+          </div>
+          <div className="flex items-center gap-2">
+            <Select value={String(pageSize)} onValueChange={value => setPageSize(Number(value))}>
+              <SelectTrigger className="h-9 w-28">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="12">12 条/页</SelectItem>
+                <SelectItem value="24">24 条/页</SelectItem>
+                <SelectItem value="48">48 条/页</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage(current => Math.max(1, current - 1))}
+            >
+              上一页
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages}
+              onClick={() => setPage(current => Math.min(totalPages, current + 1))}
+            >
+              下一页
+            </Button>
+          </div>
         </div>
       )}
 
@@ -980,7 +1057,9 @@ export function MemberArchives({
                       ) : field.type === 'date' ? (
                         // Format date as YYYY-MM-DD to comply with project specification
                         (() => {
+                          if (value === '至今') return '至今';
                           const date = new Date(value);
+                          if (isNaN(date.getTime())) return String(value);
                           const year = date.getFullYear();
                           const month = String(date.getMonth() + 1).padStart(2, '0');
                           const day = String(date.getDate()).padStart(2, '0');

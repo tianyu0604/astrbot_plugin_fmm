@@ -1,0 +1,62 @@
+server:
+  host: "0.0.0.0"
+  port: "6665"
+
+database:
+  mysql:
+    host: "127.0.0.1"
+    port: 3306
+    username: "fmin"
+    password: "fminpwd"
+    database: "fmm_system"
+    max_open_conns: 100
+    max_idle_conns: 20
+    conn_max_lifetime: "1h"
+    timezone: "Asia/Shanghai"
+    parse_time: true
+
+  fm_info_test_mysql:
+    host: "127.0.0.1"
+    port: 3306
+    username: "fmin"
+    password: "fminpwd"
+    database: "fm_info_test"
+    max_open_conns: 100
+    max_idle_conns: 20
+    conn_max_lifetime: "1h"
+    timezone: "Asia/Shanghai"
+    parse_time: true
+
+  fm_info_mysql:
+    host: "127.0.0.1"
+    port: 3306
+    username: "fmin"
+    password: "fminpwd"
+    database: "fm_info"
+    max_open_conns: 100
+    max_idle_conns: 20
+    conn_max_lifetime: "1h"
+    timezone: "Asia/Shanghai"
+    parse_time: true
+
+  redis:
+    host: "127.0.0.1"
+    port: 6379
+    password: "Bcqscbronly1."
+    db: 1
+    pool_size: 30
+    min_idle_conns: 10
+    dial_timeout: "5s"
+    read_timeout: "3s"
+    write_timeout: "3s"
+
+log:
+  level: "info"
+  format: "json"
+
+auth:
+  web_password: "7pRaDeyfznqcFGsYaJyk"
+  session_ttl_seconds: 28800
+  cookie_name: "fmm_base_session"
+  cookie_secure: false
+  password_file: "data/admin_password.txt"

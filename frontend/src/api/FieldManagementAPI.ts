@@ -1,6 +1,7 @@
 // FieldManagementAPI.ts
 import { CustomField, FieldType } from '../types/member';
-import { getApiBaseUrl } from './GlobalConfig';
+import { request } from './client';
+import { filterUiFields } from './fieldMapping';
 
 // 定义操作类型
 export type Operation =
@@ -27,48 +28,20 @@ export interface GetCustomFieldsResponse {
     };
 }
 
-
-
-// 创建fetch请求的通用函数
-async function apiRequest<T>(
-    endpoint: string,
-    options: RequestInit = {}
-): Promise<T> {
-    const url = `${getApiBaseUrl()}${endpoint}`;
-
-    const config: RequestInit = {
-        headers: {
-            'Content-Type': 'application/json',
-            ...options.headers,
-        },
-        ...options,
-    };
-
-    try {
-        const response = await fetch(url, config);
-
-        const data = await response.json();
-        if (!response.ok || data.code !== 200) {
-            if (response.status === 401) window.dispatchEvent(new Event('fmm-session-expired'));
-            throw new Error(data.msg || `HTTP error! status: ${response.status}`);
-        }
-        return data;
-    } catch (error) {
-        console.error(`API request failed: ${endpoint}`, error);
-        throw error;
-    }
-}
-
 // 获取自定义字段
 export async function getCustomFields(): Promise<GetCustomFieldsResponse> {
-    return apiRequest<GetCustomFieldsResponse>('/archive_field/getCustomFields', {
+    const response = await request<GetCustomFieldsResponse>('/archive_field/getCustomFields', {
         method: 'GET',
     });
+    return {
+        ...response,
+        data: { customFields: filterUiFields(response.data.customFields) },
+    };
 }
 
 // 保存更改
 export async function saveChanges(requestData: SaveChangesRequest): Promise<SaveChangesResponse> {
-    return apiRequest<SaveChangesResponse>('/archive_field/saveChanges', {
+    return request<SaveChangesResponse>('/archive_field/saveChanges', {
         method: 'POST',
         body: JSON.stringify(requestData),
     });
@@ -76,4 +49,3 @@ export async function saveChanges(requestData: SaveChangesRequest): Promise<Save
 
 // 导出环境切换相关函数
 export { switchEnvironment, getCurrentEnvironment } from './GlobalConfig';
-
